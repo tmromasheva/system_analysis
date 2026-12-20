@@ -1,0 +1,65 @@
+@startuml FIN06_decision
+title 1. Заявка и решение банка
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam sequenceMessageAlign center
+actor "Покупатель" as U
+participant "Checkout" as C
+participant "Сервис рассрочки" as S
+database "База данных" as D
+participant "Скоринг банка" as R
+U -> C : [экран] Выбирает рассрочку
+C --> U : [экран] Общие условия и текст согласия
+U -> C : [экран] Даёт согласие, запрашивает расчёт
+C -> S : [sync] Заказ, сумма, валюта, срок брони,\nтелефон, дата рождения, подтверждение согласия
+S -> D : [sync] Прочитать валюту и пороги партнёра
+S -> D : [sync] Записать заявку, согласие и аудит
+S -> R : [sync] application_id, сумма, валюта,\nтелефон, дата рождения
+alt Одобрено до конца брони
+R --> S : [sync] Решение и условия предложения
+S -> D : [sync] Сохранить статус «доступно» и offer_ref
+S --> C : [sync] application_id, «доступно», условия, offer_ref
+C --> U : [экран] Сумма и график платежей
+else Банк отказал
+R --> S : [sync] Отказ по заявке
+S -> D : [sync] Сохранить статус «недоступно»
+S --> C : [sync] application_id, «недоступно»
+C --> U : [экран] Предлагает другой способ оплаты
+else Банк не ответил вовремя
+S -> D : [sync] Сохранить статус «ожидание»
+S --> C : [sync] application_id, «ожидание», срок брони
+C --> U : [экран] «Проверяем заявку»
+C -> S : [sync] Запросить статус по application_id
+S -> R : [sync] Узнать статус той же заявки
+S --> C : [sync] Текущий статус, условия при одобрении
+C --> U : [экран] Решение, ожидание или истечение брони
+end
+@enduml
+
+@startuml FIN06_payment
+title 2. Подтверждение покупки и оплата
+hide footbox
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam sequenceMessageAlign center
+actor "Покупатель" as U
+participant "Checkout" as C
+participant "Сервис рассрочки" as S
+participant "Платёжная система" as P
+participant "Учёт рассрочек" as L
+U -> C : [экран] Подтверждает покупку на показанных условиях
+C -> S : [sync] Подтвердить application_id и offer_ref
+S --> C : [sync] Бронь и условия действуют. Оплата разрешена
+C -> P : [sync] Начать оплату: заказ, application_id, сумма, валюта
+P --> C : [sync] payment_id, платёж принят в обработку
+P ->> S : [async] Оплачено: event_id, payment_id, application_id,\nсумма, валюта, время оплаты
+S -> S : [внутри] Сохранить одной транзакцией: событие,\nстатус «оплачено» и задача для учёта
+S -->> P : [async] Событие принято, event_id
+C -> S : [sync] Узнать статус заказа по application_id
+S --> C : [sync] «Оплачено», order_id
+C --> U : [экран] «Заказ оплачен в рассрочку»
+S ->> L : [async] Создать обязательство: event_id,\napplication_id, offer_ref, сумма, валюта
+L -->> S : [async] event_id, номер проводки
+S -> S : [внутри] Отметить задачу учёта выполненной
+@enduml
